@@ -22,6 +22,7 @@ pub mod reseat;
 mod rotation;
 pub mod scan;
 pub mod stream;
+pub mod timing;
 
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -33,6 +34,7 @@ pub use plan::{Patch, Plan};
 pub use reseat::{Padding, Seating};
 pub use scan::{Element, SeekHead};
 pub use stream::{Audio, Chroma, Track, TrackKind, Video};
+pub use timing::{measure, Timing};
 
 /// One `Tags` element and where it was found.
 #[derive(Debug, Clone)]
