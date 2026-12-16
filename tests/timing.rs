@@ -165,6 +165,45 @@ fn a_cluster_id_inside_media_is_not_a_cluster() {
 }
 
 #[test]
+fn a_subtitle_shown_past_the_last_picture_does_not_count() {
+    let sub = el(
+        ebml::TRACK_ENTRY,
+        &cat(&[
+            uint(ebml::TRACK_NUMBER, 3),
+            uint(ebml::TRACK_TYPE, 0x11),
+            el(ebml::CODEC_ID, b"S_TEXT/WEBVTT"),
+        ]),
+    );
+    let all = el(
+        ebml::TRACKS,
+        &cat(&[
+            el(
+                ebml::TRACK_ENTRY,
+                &cat(&[
+                    uint(ebml::TRACK_NUMBER, 1),
+                    uint(ebml::TRACK_TYPE, 1),
+                    el(ebml::CODEC_ID, b"V_MPEGH/ISO/HEVC"),
+                ]),
+            ),
+            sub,
+        ]),
+    );
+    let mut a = second(0);
+    a.push(group(3, 900, 2500));
+    let last = el(
+        ebml::CLUSTER,
+        &cat(&[uint(ebml::TIMESTAMP, 1500), group(3, 0, 3000)]),
+    );
+    let m = measure(&indexed(&[
+        info_with(None),
+        all,
+        el(ebml::CLUSTER, &cat(&a)),
+        last,
+    ]));
+    assert_eq!(m.duration, Some(1.0));
+}
+
+#[test]
 fn no_clusters_no_length() {
     let m = measure(&indexed(&[info_with(None), tracks()]));
     assert_eq!(m, fastmkv::Timing::default());

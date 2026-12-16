@@ -20,7 +20,8 @@ use crate::stream::{Track, TrackKind};
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Timing {
     /// Seconds from the start of the segment to where its last complete
-    /// block ends, on any track: ffmpeg's `format.duration`.
+    /// picture or sound ends. Subtitles are left out: a cue shown for a
+    /// few seconds after the last picture would only hold that picture.
     pub duration: Option<f64>,
     /// Pictures per second of the first video track: its `DefaultDuration`
     /// when it has one, else the typical spacing of its first pictures.
@@ -65,16 +66,22 @@ pub fn measure(path: impl AsRef<Path>) -> Result<Timing> {
         None => None,
     };
 
-    // What a block without a duration of its own lasts, in ticks.
-    let lasts = |number: u64| -> f64 {
+    // What a block without a duration of its own lasts, in ticks; `None`
+    // for a track that does not count towards the length.
+    let lasts = |number: u64| -> Option<f64> {
         let t = tracks.iter().find(|t| t.number == number);
-        match t.and_then(|t| t.default_duration).filter(|&d| d > 0) {
-            Some(ns) => ns as f64 / scale as f64,
-            None if t.is_some_and(|t| t.kind == TrackKind::Video) => {
-                frame_rate.map_or(0.0, |r| 1e9 / r / scale as f64)
-            }
-            None => 0.0,
+        if t.is_some_and(|t| !matches!(t.kind, TrackKind::Video | TrackKind::Audio)) {
+            return None;
         }
+        Some(
+            match t.and_then(|t| t.default_duration).filter(|&d| d > 0) {
+                Some(ns) => ns as f64 / scale as f64,
+                None if t.is_some_and(|t| t.kind == TrackKind::Video) => {
+                    frame_rate.map_or(0.0, |r| 1e9 / r / scale as f64)
+                }
+                None => 0.0,
+            },
+        )
     };
 
     let mut end = None;
@@ -211,10 +218,10 @@ fn cluster_at(buf: &[u8], at: usize) -> Option<Cluster> {
     Some(Cluster { stamps, next })
 }
 
-/// Where the last complete block of the last cluster in `tail` ends, in
-/// ticks. Clusters are searched for from the end, so a file cut off
+/// Where the last complete block of the last cluster in `tail` that
+/// holds a counted one ends, in ticks. Clusters are searched for from the end, so a file cut off
 /// mid-cluster still answers from what it holds.
-fn last_cluster_end(tail: &[u8], lasts: &dyn Fn(u64) -> f64) -> Option<f64> {
+fn last_cluster_end(tail: &[u8], lasts: &dyn Fn(u64) -> Option<f64>) -> Option<f64> {
     let id = ebml::CLUSTER.to_be_bytes();
     let mut upto = tail.len();
     while let Some(at) = tail[..upto].windows(4).rposition(|w| w == id) {
@@ -225,7 +232,10 @@ fn last_cluster_end(tail: &[u8], lasts: &dyn Fn(u64) -> f64) -> Option<f64> {
         let end = c
             .stamps
             .iter()
-            .map(|s| s.at as f64 + s.duration.map_or_else(|| lasts(s.track), |d| d as f64))
+            .filter_map(|s| {
+                let own = lasts(s.track)?;
+                Some(s.at as f64 + s.duration.map_or(own, |d| d as f64))
+            })
             .fold(None, |m: Option<f64>, e| Some(m.map_or(e, |m| m.max(e))));
         if end.is_some() {
             return end;
