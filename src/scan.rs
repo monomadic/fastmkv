@@ -293,6 +293,8 @@ pub struct Located {
     /// file has a cluster: what lies beyond it is known only through the
     /// SeekHead, and an element the SeekHead does not list is not seen.
     pub complete: bool,
+    /// Where the first `Cluster` starts, when the walk reached one.
+    pub first_cluster: Option<u64>,
 }
 
 pub fn locate(f: &mut File) -> Result<Located> {
@@ -306,11 +308,13 @@ pub fn locate(f: &mut File) -> Result<Located> {
 
     let mut elements: Vec<Element> = Vec::new();
     let mut at = segment.data_offset();
+    let mut first_cluster = None;
     while at < limit {
         let Ok(h) = header_at(f, at, limit) else {
             break;
         };
         if h.id == ebml::CLUSTER {
+            first_cluster = Some(at);
             break;
         }
         let Ok(e) = element_at(f, at, limit) else {
@@ -357,6 +361,7 @@ pub fn locate(f: &mut File) -> Result<Located> {
         seek_heads,
         elements,
         complete,
+        first_cluster,
     })
 }
 

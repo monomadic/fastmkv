@@ -53,11 +53,14 @@ impl Info {
     }
 
     /// The segment's length in seconds, when the muxer wrote one. Live
-    /// captures and files cut short do not.
+    /// captures and files cut short do not, and neither does a 0: a muxer
+    /// that writes the element first and fills it in at the end leaves 0
+    /// when it never gets there, and ffmpeg, mpv and VLC all read that as
+    /// unknown. [`crate::measure`] finds the length from the blocks.
     pub fn duration(&self) -> Option<f64> {
         let ticks = ebml::read_float(&self.child(ebml::DURATION)?)?;
         let secs = ticks * self.timestamp_scale() as f64 / 1e9;
-        (secs.is_finite() && secs >= 0.0).then_some(secs)
+        (secs.is_finite() && secs > 0.0).then_some(secs)
     }
 
     /// `None` removes the title.
